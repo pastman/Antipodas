@@ -9,7 +9,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.antipodas"
+        applicationId = "com.pastman.antipodas"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
