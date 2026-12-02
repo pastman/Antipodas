@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         // osmdroid exige un user agent propio
         Configuration.getInstance().apply {
             load(this@MainActivity, PreferenceManager.getDefaultSharedPreferences(this@MainActivity))
-            userAgentValue = packageName
+            userAgentValue = "AntipodasPastman/1.0 (tu-email@ejemplo.com)"
         }
         setContent { MaterialTheme { AntipodaScreen() } }
     }
