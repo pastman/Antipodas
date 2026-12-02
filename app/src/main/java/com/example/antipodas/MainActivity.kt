@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.location.Geocoder
@@ -183,6 +184,18 @@ fun MapaAntipoda(o: Punto?, d: Punto?) {
         },
         update = { map ->
             map.overlays.clear()
+
+            // Ecuador y meridiano de Greenwich: discontinuas, rojas y sutiles
+            val dp = map.context.resources.displayMetrics.density
+            fun guia(a: GeoPoint, b: GeoPoint) = Polyline().apply {
+                setPoints(listOf(a, b))
+                outlinePaint.color = Color.argb(140, 211, 47, 47)
+                outlinePaint.strokeWidth = 1.5f * dp
+                outlinePaint.pathEffect = DashPathEffect(floatArrayOf(10f * dp, 8f * dp), 0f)
+            }
+            map.overlays.add(guia(GeoPoint(0.0, -180.0), GeoPoint(0.0, 180.0)))
+            map.overlays.add(guia(GeoPoint(-85.05, 0.0), GeoPoint(85.05, 0.0)))
+
             if (o != null && d != null) {
                 val linea = Polyline().apply {
                     setPoints(listOf(GeoPoint(o.lat, o.lon), GeoPoint(d.lat, d.lon)))
