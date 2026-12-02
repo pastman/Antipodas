@@ -2,16 +2,20 @@ package com.example.antipodas
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
 import android.location.Geocoder
+import android.location.Location
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,19 +31,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import java.util.Locale
 
+val AZUL = Color.rgb(25, 118, 210)
+val ROJO = Color.rgb(211, 47, 47)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // osmdroid exige un user agent propio
         Configuration.getInstance().apply {
             load(this@MainActivity, PreferenceManager.getDefaultSharedPreferences(this@MainActivity))
-            userAgentValue = "AntipodasPastman/1.0 (tu-email@ejemplo.com)"
+            // Si antes pusiste tu email aquí, vuelve a añadirlo
+            userAgentValue = "AntipodasPastman/1.0"
         }
         setContent { MaterialTheme { AntipodaScreen() } }
     }
@@ -75,14 +84,25 @@ fun AntipodaScreen() {
     @SuppressLint("MissingPermission")
     fun localizar() {
         estado = "Localizando…"
-        client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
-            .addOnSuccessListener { loc ->
-                if (loc == null) { estado = "No se pudo obtener la ubicación"; return@addOnSuccessListener }
-                scope.launch {
-                    val (la, lo) = antipoda(loc.latitude, loc.longitude)
-                    origen = Punto(loc.latitude, loc.longitude, nombreLugar(loc.latitude, loc.longitude))
-                    destino = Punto(la, lo, nombreLugar(la, lo))
-                    estado = ""
+
+        fun procesar(loc: Location) {
+            scope.launch {
+                val (la, lo) = antipoda(loc.latitude, loc.longitude)
+                origen = Punto(loc.latitude, loc.longitude, nombreLugar(loc.latitude, loc.longitude))
+                destino = Punto(la, lo, nombreLugar(la, lo))
+                estado = ""
+            }
+        }
+
+        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+            .addOnSuccessListener { actual ->
+                if (actual != null) {
+                    procesar(actual)
+                } else {
+                    client.lastLocation.addOnSuccessListener { ultima ->
+                        if (ultima != null) procesar(ultima)
+                        else estado = "Sin ubicación: activa el GPS e inténtalo de nuevo"
+                    }
                 }
             }
             .addOnFailureListener { estado = "Error: ${it.message}" }
@@ -93,86 +113,93 @@ fun AntipodaScreen() {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Button(onClick = { permiso.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) {
             Text("¿Qué hay al otro lado del mundo?")
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+
+        MapaAntipoda(origen, destino)
+
+        Spacer(Modifier.height(12.dp))
         if (estado.isNotEmpty()) Text(estado)
 
         val o = origen
         val d = destino
         if (o != null && d != null) {
-            MapaAntipoda(o, d)
-            Spacer(Modifier.height(16.dp))
-            Text("Estás en", style = MaterialTheme.typography.labelLarge)
-            Text("${o.lugar}\n%.4f, %.4f".format(o.lat, o.lon))
-            Spacer(Modifier.height(12.dp))
-            Text("Al otro lado estarías en", style = MaterialTheme.typography.labelLarge)
-            Text(
-                "${d.lugar}\n%.4f, %.4f".format(d.lat, d.lon),
-                style = MaterialTheme.typography.titleMedium
-            )
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("A · Estás en", style = MaterialTheme.typography.labelLarge,
+                    color = androidx.compose.ui.graphics.Color(AZUL))
+                Text("${o.lugar}\n%.4f, %.4f".format(o.lat, o.lon))
+                Text("B · Al otro lado estarías en", style = MaterialTheme.typography.labelLarge,
+                    color = androidx.compose.ui.graphics.Color(ROJO))
+                Text("${d.lugar}\n%.4f, %.4f".format(d.lat, d.lon),
+                    style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
 }
 
+fun iconoLetra(ctx: Context, letra: String, color: Int): BitmapDrawable {
+    val dp = ctx.resources.displayMetrics.density
+    val size = (30 * dp).toInt()
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    p.color = color
+    c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * dp, p)
+    p.color = Color.WHITE
+    p.style = Paint.Style.STROKE
+    p.strokeWidth = 2 * dp
+    c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * dp, p)
+    p.style = Paint.Style.FILL
+    p.textSize = 16 * dp
+    p.textAlign = Paint.Align.CENTER
+    p.isFakeBoldText = true
+    c.drawText(letra, size / 2f, size / 2f - (p.descent() + p.ascent()) / 2, p)
+    return BitmapDrawable(ctx.resources, bmp)
+}
+
 @Composable
-fun MapaAntipoda(o: Punto, d: Punto) {
+fun MapaAntipoda(o: Punto?, d: Punto?) {
     AndroidView(
-        modifier = Modifier.fillMaxWidth().height(340.dp),
+        // Mapa cuadrado: el mundo en Mercator es cuadrado, así se ve entero
+        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         factory = { c ->
             MapView(c).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
-                setMultiTouchControls(true)
-                minZoomLevel = 1.5
-                controller.setZoom(2.0)
-                controller.setCenter(GeoPoint(20.0, o.lon))
+                setMultiTouchControls(false)
+                zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+                isHorizontalMapRepetitionEnabled = false
+                isVerticalMapRepetitionEnabled = false
+                // Mapa fijo: se ignoran los gestos
+                setOnTouchListener { _, _ -> true }
+                addOnFirstLayoutListener { _, _, _, _, _ ->
+                    zoomToBoundingBox(BoundingBox(85.05, 180.0, -85.05, -180.0), false)
+                }
             }
         },
         update = { map ->
             map.overlays.clear()
+            if (o != null && d != null) {
+                val linea = Polyline().apply {
+                    setPoints(listOf(GeoPoint(o.lat, o.lon), GeoPoint(d.lat, d.lon)))
+                    outlinePaint.color = Color.DKGRAY
+                    outlinePaint.strokeWidth = 5f
+                }
+                map.overlays.add(linea)
 
-            // En un mapa plano la "línea por el interior" no se ve: se dibuja
-            // el camino por el polo más cercano (ida por tu meridiano, vuelta por el opuesto)
-            val polo = if (o.lat >= 0) 90.0 else -90.0
-            val linea = Polyline().apply {
-                setPoints(
-                    listOf(
-                        GeoPoint(o.lat, o.lon),
-                        GeoPoint(polo, o.lon),
-                        GeoPoint(polo, d.lon),
-                        GeoPoint(d.lat, d.lon)
-                    )
-                )
-                outlinePaint.color = Color.RED
-                outlinePaint.strokeWidth = 6f
+                fun marcador(p: Punto, letra: String, color: Int) = Marker(map).apply {
+                    position = GeoPoint(p.lat, p.lon)
+                    icon = iconoLetra(map.context, letra, color)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                }
+                map.overlays.add(marcador(o, "A", AZUL))
+                map.overlays.add(marcador(d, "B", ROJO))
             }
-            map.overlays.add(linea)
-
-            fun marcador(p: Punto, titulo: String) = Marker(map).apply {
-                position = GeoPoint(p.lat, p.lon)
-                title = titulo
-                snippet = p.lugar
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            }
-            map.overlays.add(marcador(o, "Tú"))
-            map.overlays.add(marcador(d, "Antípoda"))
             map.invalidate()
         }
     )
 }
-
-/*
- * AndroidManifest.xml (dentro de <manifest>):
- *   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
- *   <uses-permission android:name="android.permission.INTERNET"/>
- *   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
- *
- * build.gradle.kts (módulo app), dependencias:
- *   implementation("com.google.android.gms:play-services-location:21.3.0")
- *   implementation("org.osmdroid:osmdroid-android:6.1.20")
- *   implementation("androidx.preference:preference-ktx:1.2.1")
- */
