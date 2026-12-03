@@ -17,7 +17,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -71,7 +74,14 @@ class MainActivity : ComponentActivity() {
             // Si antes pusiste tu email aquí, vuelve a añadirlo
             userAgentValue = "AntipodasPastman/1.0"
         }
-        setContent { MaterialTheme { AntipodaScreen() } }
+        setContent {
+            MaterialTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = androidx.compose.ui.graphics.Color(0xFFEDEDED)
+                ) { AntipodaScreen() }
+            }
+        }
     }
 }
 
@@ -255,8 +265,30 @@ fun AntipodaScreen() {
                     Text("Temperatura: ${d.temp}")
                     val dSuperficie = distanciaSuperficieKm(o.lat, o.lon, d.lat, d.lon)
                     val dCentro = distanciaCuerdaKm(o.lat, o.lon, d.lat, d.lon)
-                    Text("Distancia por la superficie: ${"%,.0f".format(dSuperficie)} km")
-                    Text("Distancia atravesando la Tierra: ${"%,.0f".format(dCentro)} km")
+                    val amarillo = androidx.compose.ui.graphics.Color(0xFFF2C94C)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFFFFFDF0),
+                        border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFF0E3A0))
+                    ) {
+                        Row(Modifier.padding(12.dp).height(IntrinsicSize.Min)) {
+                            // Barra lateral amarilla
+                            Box(
+                                Modifier.width(5.dp).fillMaxHeight()
+                                    .background(amarillo, RoundedCornerShape(3.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "Distancia entre A y B", style = MaterialTheme.typography.labelLarge,
+                                    color = androidx.compose.ui.graphics.Color(0xFF8A6D00)
+                                )
+                                Text("Por la superficie: ${"%,.0f".format(dSuperficie)} km")
+                                Text("Atravesando la Tierra: ${"%,.0f".format(dCentro)} km")
+                            }
+                        }
+                    }
                 }
             }
         }
