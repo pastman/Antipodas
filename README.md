@@ -2,6 +2,7 @@
 
 Prueba de concepto de una app Android con un solo botón: te localiza y te muestra **qué hay justo al otro lado del mundo**, es decir, tu antípoda.
 
+![Captura de la app](captura.png)
 
 
 ## 📲 Descargar
