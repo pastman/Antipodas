@@ -52,7 +52,13 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.cos
 import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 val AZUL = Color.rgb(25, 118, 210)
 val ROJO = Color.rgb(211, 47, 47)
@@ -74,7 +80,8 @@ data class Punto(
     val lon: Double,
     val lugar: String,
     val hora: String,
-    val estacion: String
+    val estacion: String,
+    val temp: String
 )
 
 // Antípoda: latitud con signo opuesto, longitud desplazada 180°
@@ -98,8 +105,11 @@ fun estacionDelAnio(lat: Double, fecha: LocalDate): String {
     }
 }
 
-// Zona horaria real vía Open-Meteo (sin API key). Si falla, se aproxima por longitud.
-suspend fun zonaHoraria(lat: Double, lon: Double): Pair<ZoneId, Boolean> =
+data class Clima(val zona: ZoneId, val aprox: Boolean, val temp: Double?)
+
+// Zona horaria y temperatura actual vía Open-Meteo (sin API key).
+// Si falla, la hora se aproxima por longitud y la temperatura queda sin datos.
+suspend fun consultarClima(lat: Double, lon: Double): Clima =
     withContext(Dispatchers.IO) {
         try {
             val url = URL(
@@ -110,18 +120,41 @@ suspend fun zonaHoraria(lat: Double, lon: Double): Pair<ZoneId, Boolean> =
             con.connectTimeout = 5000
             con.readTimeout = 5000
             val texto = con.inputStream.bufferedReader().use { it.readText() }
-            Pair(ZoneId.of(JSONObject(texto).getString("timezone")), false)
+            val json = JSONObject(texto)
+            val temp = json.optJSONObject("current")?.optDouble("temperature_2m", Double.NaN)
+            Clima(ZoneId.of(json.getString("timezone")), false, temp?.takeIf { !it.isNaN() })
         } catch (e: Exception) {
             val horas = Math.round(lon / 15.0).toInt()
-            Pair(ZoneOffset.ofHours(horas) as ZoneId, true)
+            Clima(ZoneOffset.ofHours(horas), true, null)
         }
     }
 
-suspend fun horaYEstacion(lat: Double, lon: Double): Pair<String, String> {
-    val (zona, aprox) = zonaHoraria(lat, lon)
-    val ahora = ZonedDateTime.now(zona)
-    val hora = ahora.format(DateTimeFormatter.ofPattern("HH:mm")) + if (aprox) " (aprox.)" else ""
-    return Pair(hora, estacionDelAnio(lat, ahora.toLocalDate()))
+data class InfoLocal(val hora: String, val estacion: String, val temp: String)
+
+suspend fun infoLocal(lat: Double, lon: Double): InfoLocal {
+    val c = consultarClima(lat, lon)
+    val ahora = ZonedDateTime.now(c.zona)
+    val hora = ahora.format(DateTimeFormatter.ofPattern("HH:mm")) + if (c.aprox) " (aprox.)" else ""
+    val temp = c.temp?.let { String.format(Locale.getDefault(), "%.1f °C", it) } ?: "no disponible"
+    return InfoLocal(hora, estacionDelAnio(lat, ahora.toLocalDate()), temp)
+}
+
+const val RADIO_TIERRA_KM = 6371.0
+
+// Distancia más corta por la superficie (círculo máximo, fórmula de haversine)
+fun distanciaSuperficieKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val f1 = Math.toRadians(lat1)
+    val f2 = Math.toRadians(lat2)
+    val df = f2 - f1
+    val dl = Math.toRadians(lon2 - lon1)
+    val a = sin(df / 2).pow(2) + cos(f1) * cos(f2) * sin(dl / 2).pow(2)
+    return 2 * RADIO_TIERRA_KM * asin(min(1.0, sqrt(a)))
+}
+
+// Distancia en línea recta atravesando la Tierra (cuerda)
+fun distanciaCuerdaKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val arco = distanciaSuperficieKm(lat1, lon1, lat2, lon2)
+    return 2 * RADIO_TIERRA_KM * sin(arco / (2 * RADIO_TIERRA_KM))
 }
 
 @Composable
@@ -152,13 +185,13 @@ fun AntipodaScreen() {
         fun procesar(loc: Location) {
             scope.launch {
                 val (la, lo) = antipoda(loc.latitude, loc.longitude)
-                val (horaA, estA) = horaYEstacion(loc.latitude, loc.longitude)
-                val (horaB, estB) = horaYEstacion(la, lo)
+                val infoA = infoLocal(loc.latitude, loc.longitude)
+                val infoB = infoLocal(la, lo)
                 origen = Punto(
                     loc.latitude, loc.longitude,
-                    nombreLugar(loc.latitude, loc.longitude), horaA, estA
+                    nombreLugar(loc.latitude, loc.longitude), infoA.hora, infoA.estacion, infoA.temp
                 )
-                destino = Punto(la, lo, nombreLugar(la, lo), horaB, estB)
+                destino = Punto(la, lo, nombreLugar(la, lo), infoB.hora, infoB.estacion, infoB.temp)
                 estado = ""
             }
         }
@@ -209,6 +242,7 @@ fun AntipodaScreen() {
                     )
                     Text("${o.lugar}\n%.4f, %.4f".format(o.lat, o.lon))
                     Text("Hora local: ${o.hora} · ${o.estacion}")
+                    Text("Temperatura: ${o.temp}")
                     Text(
                         "B · Al otro lado estarías en", style = MaterialTheme.typography.labelLarge,
                         color = androidx.compose.ui.graphics.Color(ROJO)
@@ -218,6 +252,11 @@ fun AntipodaScreen() {
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text("Hora local: ${d.hora} · ${d.estacion}")
+                    Text("Temperatura: ${d.temp}")
+                    val dSuperficie = distanciaSuperficieKm(o.lat, o.lon, d.lat, d.lon)
+                    val dCentro = distanciaCuerdaKm(o.lat, o.lon, d.lat, d.lon)
+                    Text("Distancia por la superficie: ${"%,.0f".format(dSuperficie)} km")
+                    Text("Distancia atravesando la Tierra: ${"%,.0f".format(dCentro)} km")
                 }
             }
         }
