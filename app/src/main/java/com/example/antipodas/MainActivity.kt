@@ -253,9 +253,8 @@ fun AntipodaScreen() {
                         color = androidx.compose.ui.graphics.Color(AZUL)
                     )
                     Text("${o.lugar}\n%.4f, %.4f".format(o.lat, o.lon))
-                    Text("Fecha: ${o.fecha}")
-                    Text("Hora local: ${o.hora} · ${o.estacion}")
-                    Text("Temperatura: ${o.temp}")
+                    Text("Fecha: ${o.fecha} · Hora local: ${o.hora}")
+                    Text("Temperatura: ${o.temp} · ${o.estacion}")
                     Text(
                         "B · Al otro lado estarías en", style = MaterialTheme.typography.labelLarge,
                         color = androidx.compose.ui.graphics.Color(ROJO)
@@ -264,9 +263,8 @@ fun AntipodaScreen() {
                         "${d.lugar}\n%.4f, %.4f".format(d.lat, d.lon),
                         style = MaterialTheme.typography.titleMedium
                     )
-                    Text("Fecha: ${d.fecha}")
-                    Text("Hora local: ${d.hora} · ${d.estacion}")
-                    Text("Temperatura: ${d.temp}")
+                    Text("Fecha: ${d.fecha} · Hora local: ${d.hora}")
+                    Text("Temperatura: ${d.temp} · ${d.estacion}")
                     val dSuperficie = distanciaSuperficieKm(o.lat, o.lon, d.lat, d.lon)
                     val dCentro = distanciaCuerdaKm(o.lat, o.lon, d.lat, d.lon)
                     val amarillo = androidx.compose.ui.graphics.Color(0xFFF2C94C)
