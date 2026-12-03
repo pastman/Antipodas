@@ -12,6 +12,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.location.Geocoder
 import android.location.Location
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -50,6 +51,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ln
 
 val AZUL = Color.rgb(25, 118, 210)
 val ROJO = Color.rgb(211, 47, 47)
@@ -223,21 +225,33 @@ fun AntipodaScreen() {
 
 fun iconoLetra(ctx: Context, letra: String, color: Int): BitmapDrawable {
     val dp = ctx.resources.displayMetrics.density
-    val size = (30 * dp).toInt()
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val w = (28 * dp).toInt()
+    val h = (22 * dp).toInt()
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    val cx = 7 * dp   // el punto queda a 1/4 del ancho: ese es el ancla
+    val cy = h / 2f
+    // Punto pequeño con borde blanco
     p.color = color
-    c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * dp, p)
+    c.drawCircle(cx, cy, 4.5f * dp, p)
     p.color = Color.WHITE
     p.style = Paint.Style.STROKE
-    p.strokeWidth = 2 * dp
-    c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * dp, p)
-    p.style = Paint.Style.FILL
-    p.textSize = 16 * dp
-    p.textAlign = Paint.Align.CENTER
+    p.strokeWidth = 1.5f * dp
+    c.drawCircle(cx, cy, 4.5f * dp, p)
+    // Letra al lado, con contorno blanco para leerse sobre cualquier fondo
+    p.textSize = 14 * dp
+    p.textAlign = Paint.Align.LEFT
     p.isFakeBoldText = true
-    c.drawText(letra, size / 2f, size / 2f - (p.descent() + p.ascent()) / 2, p)
+    val tx = cx + 8 * dp
+    val ty = cy - (p.descent() + p.ascent()) / 2
+    p.style = Paint.Style.STROKE
+    p.strokeWidth = 3 * dp
+    p.color = Color.WHITE
+    c.drawText(letra, tx, ty, p)
+    p.style = Paint.Style.FILL
+    p.color = color
+    c.drawText(letra, tx, ty, p)
     return BitmapDrawable(ctx.resources, bmp)
 }
 
@@ -249,14 +263,29 @@ fun MapaAntipoda(o: Punto?, d: Punto?) {
         factory = { c ->
             MapView(c).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
-                setMultiTouchControls(false)
+                setMultiTouchControls(true)
                 zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                 isHorizontalMapRepetitionEnabled = false
                 isVerticalMapRepetitionEnabled = false
-                // Mapa fijo: se ignoran los gestos
-                setOnTouchListener { _, _ -> true }
-                addOnFirstLayoutListener { _, _, _, _, _ ->
-                    zoomToBoundingBox(BoundingBox(85.05, 180.0, -85.05, -180.0), false)
+                // No se puede salir del mundo al desplazar ni acercar demasiado
+                setScrollableAreaLimitLatitude(85.05, -85.05, 0)
+                setScrollableAreaLimitLongitude(-180.0, 180.0, 0)
+                maxZoomLevel = 8.0
+                // El mapa está dentro de una columna con scroll: mientras se toca, el scroll no roba el gesto
+                setOnTouchListener { v, e ->
+                    when (e.action) {
+                        MotionEvent.ACTION_DOWN -> v.parent.requestDisallowInterceptTouchEvent(true)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                            v.parent.requestDisallowInterceptTouchEvent(false)
+                    }
+                    false
+                }
+                addOnFirstLayoutListener { _, l, _, r, _ ->
+                    // Zoom mínimo = mundo entero ajustado al cuadro: no se puede alejar más
+                    val z = ln((r - l) / 256.0) / ln(2.0)
+                    minZoomLevel = z
+                    controller.setZoom(z)
+                    controller.setCenter(GeoPoint(0.0, 0.0))
                 }
             }
         },
@@ -291,7 +320,7 @@ fun MapaAntipoda(o: Punto?, d: Punto?) {
                 fun marcador(p: Punto, letra: String, color: Int) = Marker(map).apply {
                     position = GeoPoint(p.lat, p.lon)
                     icon = iconoLetra(map.context, letra, color)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    setAnchor(0.25f, 0.5f)
                 }
                 map.overlays.add(marcador(o, "A", AZUL))
                 map.overlays.add(marcador(d, "B", ROJO))
