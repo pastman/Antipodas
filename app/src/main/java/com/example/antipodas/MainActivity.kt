@@ -91,7 +91,8 @@ data class Punto(
     val lugar: String,
     val hora: String,
     val estacion: String,
-    val temp: String
+    val temp: String,
+    val fecha: String
 )
 
 // Antípoda: latitud con signo opuesto, longitud desplazada 180°
@@ -139,14 +140,15 @@ suspend fun consultarClima(lat: Double, lon: Double): Clima =
         }
     }
 
-data class InfoLocal(val hora: String, val estacion: String, val temp: String)
+data class InfoLocal(val hora: String, val estacion: String, val temp: String, val fecha: String)
 
 suspend fun infoLocal(lat: Double, lon: Double): InfoLocal {
     val c = consultarClima(lat, lon)
     val ahora = ZonedDateTime.now(c.zona)
     val hora = ahora.format(DateTimeFormatter.ofPattern("HH:mm")) + if (c.aprox) " (aprox.)" else ""
     val temp = c.temp?.let { String.format(Locale.getDefault(), "%.1f °C", it) } ?: "no disponible"
-    return InfoLocal(hora, estacionDelAnio(lat, ahora.toLocalDate()), temp)
+    val fecha = ahora.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+    return InfoLocal(hora, estacionDelAnio(lat, ahora.toLocalDate()), temp, fecha)
 }
 
 const val RADIO_TIERRA_KM = 6371.0
@@ -199,9 +201,9 @@ fun AntipodaScreen() {
                 val infoB = infoLocal(la, lo)
                 origen = Punto(
                     loc.latitude, loc.longitude,
-                    nombreLugar(loc.latitude, loc.longitude), infoA.hora, infoA.estacion, infoA.temp
+                    nombreLugar(loc.latitude, loc.longitude), infoA.hora, infoA.estacion, infoA.temp, infoA.fecha
                 )
-                destino = Punto(la, lo, nombreLugar(la, lo), infoB.hora, infoB.estacion, infoB.temp)
+                destino = Punto(la, lo, nombreLugar(la, lo), infoB.hora, infoB.estacion, infoB.temp, infoB.fecha)
                 estado = ""
             }
         }
@@ -251,6 +253,7 @@ fun AntipodaScreen() {
                         color = androidx.compose.ui.graphics.Color(AZUL)
                     )
                     Text("${o.lugar}\n%.4f, %.4f".format(o.lat, o.lon))
+                    Text("Fecha: ${o.fecha}")
                     Text("Hora local: ${o.hora} · ${o.estacion}")
                     Text("Temperatura: ${o.temp}")
                     Text(
@@ -261,6 +264,7 @@ fun AntipodaScreen() {
                         "${d.lugar}\n%.4f, %.4f".format(d.lat, d.lon),
                         style = MaterialTheme.typography.titleMedium
                     )
+                    Text("Fecha: ${d.fecha}")
                     Text("Hora local: ${d.hora} · ${d.estacion}")
                     Text("Temperatura: ${d.temp}")
                     val dSuperficie = distanciaSuperficieKm(o.lat, o.lon, d.lat, d.lon)
