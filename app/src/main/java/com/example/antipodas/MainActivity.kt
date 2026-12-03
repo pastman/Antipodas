@@ -24,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -259,7 +260,7 @@ fun iconoLetra(ctx: Context, letra: String, color: Int): BitmapDrawable {
 fun MapaAntipoda(o: Punto?, d: Punto?) {
     AndroidView(
         // Mapa cuadrado: el mundo en Mercator es cuadrado, así se ve entero
-        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds(),
         factory = { c ->
             MapView(c).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
