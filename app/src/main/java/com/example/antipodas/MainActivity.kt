@@ -35,6 +35,7 @@ import androidx.preference.PreferenceManager
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -45,6 +46,7 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
 import java.net.HttpURLConnection
 import java.net.URL
@@ -54,7 +56,9 @@ import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.asin
 import kotlin.math.atan
 import kotlin.math.cos
@@ -180,6 +184,13 @@ fun AntipodaScreen() {
     var origen by remember { mutableStateOf<Punto?>(null) }
     var destino by remember { mutableStateOf<Punto?>(null) }
     var estado by remember { mutableStateOf("") }
+    var ahora by remember { mutableStateOf(ZonedDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            ahora = ZonedDateTime.now()
+        }
+    }
 
     @Suppress("DEPRECATION")
     suspend fun nombreLugar(lat: Double, lon: Double): String = withContext(Dispatchers.IO) {
@@ -199,6 +210,7 @@ fun AntipodaScreen() {
 
         fun procesar(loc: Location) {
             scope.launch {
+                ahora = ZonedDateTime.now()
                 val (la, lo) = antipoda(loc.latitude, loc.longitude)
                 val infoA = infoLocal(loc.latitude, loc.longitude)
                 val infoB = infoLocal(la, lo)
@@ -249,7 +261,7 @@ fun AntipodaScreen() {
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            MapaAntipoda(origen, destino)
+            MapaAntipoda(origen, destino, ahora)
             Spacer(Modifier.height(12.dp))
             if (estado.isNotEmpty()) Text(estado)
 
@@ -354,8 +366,63 @@ fun lineaRecta(o: Punto, d: Punto, tramos: Int = 12): List<GeoPoint> {
     }
 }
 
+// Posición del Sol (fórmulas aproximadas de la NOAA): declinación y longitud con el Sol en la vertical
+fun posicionSol(ahora: ZonedDateTime): Pair<Double, Double> {
+    val utc = ahora.withZoneSameInstant(ZoneOffset.UTC)
+    val horas = utc.hour + utc.minute / 60.0 + utc.second / 3600.0
+    val g = 2 * PI / 365.0 * (utc.dayOfYear - 1 + (horas - 12) / 24.0)
+    val declinacion = 0.006918 - 0.399912 * cos(g) + 0.070257 * sin(g) -
+        0.006758 * cos(2 * g) + 0.000907 * sin(2 * g) -
+        0.002697 * cos(3 * g) + 0.00148 * sin(3 * g)
+    val ecuacionTiempoMin = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g) -
+        0.014615 * cos(2 * g) - 0.040849 * sin(2 * g))
+    val lon = (12 - horas - ecuacionTiempoMin / 60.0) * 15
+    val lonNormalizada = ((lon + 180) % 360 + 360) % 360 - 180
+    return Pair(Math.toDegrees(declinacion), lonNormalizada)
+}
+
+// Puntos intermedios de un borde horizontal, para que ningún tramo supere ~20° de longitud
+fun tramoHorizontal(lat: Double, desde: Double, hasta: Double): List<GeoPoint> {
+    val n = maxOf(1, (abs(hasta - desde) / 20).toInt())
+    return (1 until n).map { GeoPoint(lat, desde + (hasta - desde) * it / n) }
+}
+
+// Zona donde el Sol está por debajo de [alturaGrados] sobre el horizonte.
+// Para cada latitud, la noche es un arco de longitudes centrado en el punto opuesto al Sol.
+fun poligonosNoche(declinacionGrados: Double, lonSol: Double, alturaGrados: Double): List<List<GeoPoint>> {
+    val dec = Math.toRadians(declinacionGrados)
+    val sinAltura = sin(Math.toRadians(alturaGrados))
+    val lats = (-85..85 step 2).map { it.toDouble() }
+
+    // Semiancho (en grados de longitud) del arco de noche a esa latitud
+    fun semiancho(lat: Double): Double {
+        val p = Math.toRadians(lat)
+        val c = (sinAltura - sin(p) * sin(dec)) / (cos(p) * cos(dec))
+        return when {
+            c >= 1.0 -> 180.0   // el Sol nunca llega a esa altura: todo es noche
+            c <= -1.0 -> 0.0    // el Sol siempre está por encima: todo es día
+            else -> 180.0 - Math.toDegrees(acos(c))
+        }
+    }
+
+    val centroNoche = lonSol + 180.0   // entre 0 y 360
+    val resultado = mutableListOf<List<GeoPoint>>()
+    // El arco puede cruzar el borde del mapa: se dibuja también desplazado 360°
+    for (desplazamiento in listOf(-360.0, 0.0)) {
+        val c = centroNoche + desplazamiento
+        val oeste = lats.map { GeoPoint(it, (c - semiancho(it)).coerceIn(-180.0, 180.0)) }
+        val este = lats.map { GeoPoint(it, (c + semiancho(it)).coerceIn(-180.0, 180.0)) }
+        val arriba = tramoHorizontal(lats.last(), oeste.last().longitude, este.last().longitude)
+        val abajo = tramoHorizontal(lats.first(), este.first().longitude, oeste.first().longitude)
+        val puntos = oeste + arriba + este.reversed() + abajo
+        val ancho = puntos.maxOf { it.longitude } - puntos.minOf { it.longitude }
+        if (ancho > 0.5) resultado.add(puntos)
+    }
+    return resultado
+}
+
 @Composable
-fun MapaAntipoda(o: Punto?, d: Punto?) {
+fun MapaAntipoda(o: Punto?, d: Punto?, ahora: ZonedDateTime) {
     AndroidView(
         // Mapa cuadrado: el mundo en Mercator es cuadrado, así se ve entero
         modifier = Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds(),
@@ -391,6 +458,21 @@ fun MapaAntipoda(o: Punto?, d: Punto?) {
         update = { map ->
             map.overlays.clear()
             val dp = map.context.resources.displayMetrics.density
+
+            // Noche: 3 capas suaves (horizonte, crepúsculo civil y náutico) = oscurece poco a poco
+            val (declinacion, lonSol) = posicionSol(ahora)
+            for (altura in listOf(0.0, -6.0, -12.0)) {
+                for (puntos in poligonosNoche(declinacion, lonSol, altura)) {
+                    val noche = Polygon(map).apply {
+                        setPoints(puntos)
+                        fillPaint.color = Color.argb(43, 11, 27, 58)
+                        outlinePaint.color = Color.TRANSPARENT
+                        outlinePaint.strokeWidth = 0f
+                        setOnClickListener { _, _, _ -> true }
+                    }
+                    map.overlays.add(noche)
+                }
+            }
 
             // Guías: ecuador y Greenwich, con puntos intermedios para que osmdroid las dibuje
             fun guia(puntos: List<GeoPoint>) = Polyline().apply {
