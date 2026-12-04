@@ -56,12 +56,15 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.asin
+import kotlin.math.atan
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 val AZUL = Color.rgb(25, 118, 210)
 val ROJO = Color.rgb(211, 47, 47)
@@ -335,6 +338,22 @@ fun iconoLetra(ctx: Context, letra: String, color: Int): BitmapDrawable {
     return BitmapDrawable(ctx.resources, bmp)
 }
 
+// Línea recta en pantalla entre A y B, sin saltos por el antimeridiano.
+// A y B están a 180° de longitud exactos: con solo dos puntos, osmdroid a veces
+// dibuja el segmento "por detrás" del mapa. Con puntos intermedios (cada 15°)
+// cada tramo es inequívoco. La latitud se interpola en proyección Mercator
+// para que el trazo salga recto sobre el mapa plano.
+fun lineaRecta(o: Punto, d: Punto, tramos: Int = 12): List<GeoPoint> {
+    fun merc(lat: Double) = ln(tan(Math.PI / 4 + Math.toRadians(lat) / 2))
+    fun invMerc(y: Double) = Math.toDegrees(2 * atan(exp(y)) - Math.PI / 2)
+    val y0 = merc(o.lat)
+    val y1 = merc(d.lat)
+    return (0..tramos).map { i ->
+        val t = i.toDouble() / tramos
+        GeoPoint(invMerc(y0 + t * (y1 - y0)), o.lon + t * (d.lon - o.lon))
+    }
+}
+
 @Composable
 fun MapaAntipoda(o: Punto?, d: Punto?) {
     AndroidView(
@@ -391,7 +410,7 @@ fun MapaAntipoda(o: Punto?, d: Punto?) {
 
             if (o != null && d != null) {
                 val linea = Polyline().apply {
-                    setPoints(listOf(GeoPoint(o.lat, o.lon), GeoPoint(d.lat, d.lon)))
+                    setPoints(lineaRecta(o, d))
                     outlinePaint.color = Color.DKGRAY
                     outlinePaint.strokeWidth = 2f * dp
                 }
