@@ -16,7 +16,7 @@ import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -222,8 +222,9 @@ fun AntipodaScreen() {
             .addOnFailureListener { estado = "Error: ${it.message}" }
     }
 
-    val permiso = rememberLauncherForActivityResult(RequestPermission()) { ok ->
-        if (ok) localizar() else estado = "Permiso de ubicación denegado"
+    val permiso = rememberLauncherForActivityResult(RequestMultiplePermissions()) { resultado ->
+        // Basta con que el usuario conceda uno de los dos (precisa o aproximada)
+        if (resultado.values.any { it }) localizar() else estado = "Permiso de ubicación denegado"
     }
 
     Column(
@@ -231,7 +232,12 @@ fun AntipodaScreen() {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // El botón queda siempre fijo arriba
-        Button(onClick = { permiso.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) {
+        Button(onClick = { permiso.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            ) }) {
             Text("¿Qué hay al otro lado del mundo?")
         }
         Spacer(Modifier.height(12.dp))
