@@ -106,6 +106,13 @@ data class Punto(
 fun antipoda(lat: Double, lon: Double): Pair<Double, Double> =
     Pair(-lat, if (lon > 0) lon - 180.0 else lon + 180.0)
 
+// Bandera como emoji a partir del código de país (ES, NZ...): dos letras regionales Unicode
+fun banderaEmoji(codigo: String?): String {
+    val c = codigo?.uppercase() ?: return ""
+    if (c.length != 2 || !c.all { it in 'A'..'Z' }) return ""
+    return c.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+}
+
 fun estacionDelAnio(lat: Double, fecha: LocalDate): String {
     if (abs(lat) < 15) return "Trópico (sin estaciones marcadas)"
     val norte = when (fecha.monthValue) {
@@ -197,8 +204,12 @@ fun AntipodaScreen() {
         try {
             val a = Geocoder(ctx, Locale.getDefault()).getFromLocation(lat, lon, 1)?.firstOrNull()
             if (a == null) "Probablemente en pleno océano"
-            else listOfNotNull(a.locality ?: a.subAdminArea, a.adminArea, a.countryName)
-                .distinct().joinToString(", ")
+            else {
+                val texto = listOfNotNull(a.locality ?: a.subAdminArea, a.adminArea, a.countryName)
+                    .distinct().joinToString(", ")
+                val bandera = banderaEmoji(a.countryCode)
+                if (bandera.isEmpty()) texto else "$bandera $texto"
+            }
         } catch (e: Exception) {
             "Sin datos (¿sin conexión?)"
         }
