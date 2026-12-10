@@ -436,7 +436,7 @@ fun MapaAntipoda(o: Punto?, d: Punto?, ahora: ZonedDateTime) {
                 // No se puede salir del mundo al desplazar ni acercar demasiado
                 setScrollableAreaLimitLatitude(85.05, -85.05, 0)
                 setScrollableAreaLimitLongitude(-180.0, 180.0, 0)
-                maxZoomLevel = 8.0
+                maxZoomLevel = TileSourceFactory.MAPNIK.maximumZoomLevel.toDouble()  // máximo detalle (nivel 19)
                 // El mapa está dentro de una columna con scroll: mientras se toca, el scroll no roba el gesto
                 setOnTouchListener { v, e ->
                     when (e.action) {
